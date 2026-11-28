@@ -20,8 +20,14 @@ export const LAYOUT = {
 };
 /** Where the sea's surface starts, in tile rows, before anything is mined (larger rows are deeper). */
 export const SEA_START = 20;
-/** How far the sea climbs for every block the island loses (mined minus placed). */
-export const SINK_PER_BLOCK = 0.13;
+/**
+ * How far the sea climbs for every block the island loses (mined minus placed). At 0.13 a browser
+ * playtest reached the flooding in a run that mined nothing out of the ordinary — the whole island
+ * took 51 net digs to lose, and a winning run spends about 20, so the tide never bit. At 0.2 the
+ * footing is 35 net digs away, every 5 digs is one whole level, and the sink is felt about seven
+ * times a run instead of three.
+ */
+export const SINK_PER_BLOCK = 0.2;
 /** The highest row the sea may climb to: above this it would leave the sky no room at all. */
 export const SEA_MIN = 1.2;
 /** The sea may rise this far past its start when the miner backfills. */
@@ -32,6 +38,10 @@ export const SHARDS_NEEDED = 6;
 export const BEACON_HEIGHT = 12;
 /** The beacon's column, always the island's middle. */
 export const BEACON_X = WORLD.center;
+/** The camera shake after the sea takes another whole row (one level): seconds of decay, and pixels. */
+export const SHAKE = { time: 0.4, amp: 3.6 };
+/** Freeboard, in rows, under which the gauge and its numbers turn to the danger colour. */
+export const DANGER_ROWS = 3;
 /** Loose blocks with air under them step down once every this many seconds. */
 export const FALL_EVERY = 0.11;
 /** How far the miner's arm reaches, in tiles. */

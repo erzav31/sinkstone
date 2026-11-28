@@ -2,8 +2,8 @@
 // left cargo panel with live counts, right island gauge with the sea marker and the dig ledger, the
 // three-line log, the six-slot hotbar, control keys, and the title / win / loss overlays.
 import {
-  BEACON_HEIGHT, BLOCKS, HOTBAR, INVENTORY_ROWS, LAYOUT, MODE_LOST, MODE_TITLE, MODE_WON,
-  SHARDS_NEEDED, SUNSHARD,
+  BEACON_HEIGHT, BEACON_X, BLOCKS, DANGER_ROWS, HOTBAR, INVENTORY_ROWS, LAYOUT, MODE_LOST, MODE_TITLE,
+  MODE_WON, SHARDS_NEEDED, SINK_PER_BLOCK, SUNSHARD,
 } from './config.js';
 
 const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
@@ -114,6 +114,20 @@ function drawTop(ctx, game) {
     ctx.fillRect(bx + i * 15, box.y + 39, 11, 11);
   }
 
+  // Two live readings between the beacon bar and the score: the tide's distance in whole blocks,
+  // and how much ground still hangs under the island's middle.
+  const world = game.world;
+  const freeboard = world.freeboard();
+  const danger = freeboard < DANGER_ROWS;
+  const tideX = box.x + 748;
+  const depthX = box.x + 876;
+  label(ctx, 'CLEARANCE', tideX, box.y + 22, 9, MUTED);
+  label(ctx, `${freeboard.toFixed(1)} blk`, tideX + 110, box.y + 22, 12, danger ? '#ff8b6b' : GOLD, 'right', 700);
+  label(ctx, 'WATER TO THE FOOTING', tideX, box.y + 56, 7.5, danger ? '#ff8b6b' : MUTED);
+  label(ctx, 'ISLAND DEPTH', depthX, box.y + 22, 9, MUTED);
+  label(ctx, `${world.depthAt(BEACON_X)} blk`, depthX + 104, box.y + 22, 12, CYAN, 'right', 700);
+  label(ctx, `SUNK ${world.sunkLevels()} ROWS`, depthX, box.y + 56, 7.5, MUTED);
+
   // Score and clock.
   const sx = box.x + box.w - 250;
   label(ctx, 'SCORE', sx, box.y + 22, 9, MUTED);
@@ -121,16 +135,20 @@ function drawTop(ctx, game) {
   label(ctx, 'TIME', sx + 140, box.y + 22, 9, MUTED);
   label(ctx, clock(run.time), sx + 238, box.y + 50, 22, '#eaf7f7', 'right', 700);
 
-  // Sea tension strip under the bar: how close the water is to the beacon footing.
-  const freeboard = game.world.freeboard();
-  const frac = Math.max(0, Math.min(1, freeboard / 8));
+  // The tide meter under the bar: the freeboard as a share of eight rows, ticked per row, and the two
+  // exact numbers that decide the run printed either end. Danger turns the whole strip to ember.
   const stripX = box.x + 18;
   const stripW = box.w - 36;
-  ctx.fillStyle = 'rgba(140, 230, 226, 0.12)';
-  ctx.fillRect(stripX, box.y + box.h - 9, stripW, 3);
-  ctx.fillStyle = freeboard < 3 ? '#ff8b6b' : CYAN;
-  ctx.fillRect(stripX, box.y + box.h - 9, stripW * frac, 3);
-  label(ctx, `FREEBOARD ${freeboard.toFixed(1)}m`, stripX + stripW - 2, box.y + box.h - 13, 8, MUTED, 'right');
+  const stripY = box.y + box.h - 7;
+  const frac = Math.max(0, Math.min(1, freeboard / 8));
+  ctx.fillStyle = 'rgba(140, 230, 226, 0.14)';
+  ctx.fillRect(stripX, stripY, stripW, 4);
+  ctx.fillStyle = danger ? '#ff8b6b' : CYAN;
+  ctx.fillRect(stripX, stripY, stripW * frac, 4);
+  ctx.fillStyle = 'rgba(7, 17, 24, 0.75)';
+  for (let i = 1; i < 8; i += 1) ctx.fillRect(stripX + (stripW * i) / 8, stripY, 1, 4);
+  label(ctx, `TIDE ${world.seaLine.toFixed(1)} m · LEVEL ${world.sunkLevels()}`, stripX, stripY - 4, 8, MUTED);
+  label(ctx, `${freeboard.toFixed(1)} BLOCKS TO THE FOOTING`, stripX + stripW, stripY - 4, 8, danger ? '#ff8b6b' : CYAN, 'right', 700);
 }
 
 function drawCargo(ctx, game) {
@@ -176,62 +194,131 @@ function drawIslandGauge(ctx, game) {
   const world = game.world;
   const box = LAYOUT.right;
   panel(ctx, box);
-  label(ctx, 'ISLAND DEPTH', box.x + 14, box.y + 24, 12, CYAN, 'left', 700);
-  label(ctx, 'SKY', box.x + 14, box.y + 44, 8, MUTED);
+  label(ctx, 'ISLAND vs SEA', box.x + 14, box.y + 24, 12, CYAN, 'left', 700);
+  label(ctx, 'ONE ROW = ONE BLOCK', box.x + 14, box.y + 37, 7.5, MUTED);
 
-  const gx = box.x + 18;
-  const gy = box.y + 54;
-  const gw = 30;
-  const gh = 268;
-  const rowTop = 3;
+  const crown = world.crownAt(BEACON_X);
+  const surface = world.groundAt(BEACON_X);
+  const keel = world.keelAt(BEACON_X);
+  const clearance = world.freeboard();
+  const danger = clearance < DANGER_ROWS;
+
+  const gx = box.x + 14;
+  const gy = box.y + 46;
+  const gw = 46;
+  const gh = 288;
+  // The channel starts high enough that the crown, the crest and the keel all share it: the sky above
+  // the island is scenery, the rows the tide can take from it are the reading.
+  const rowTop = 8;
   const rowBottom = 24;
   const toY = (row) => gy + ((row - rowTop) / (rowBottom - rowTop)) * gh;
+  const clampY = (y) => Math.max(gy + 1, Math.min(gy + gh - 1, y));
+  const seaY = clampY(toY(world.seaLine));
+  const crownY = clampY(toY(crown));
+  const surfY = clampY(toY(surface));
+  const keelY = clampY(toY(keel));
 
-  // Water column: sea from its line to the grid floor.
-  const seaY = toY(world.seaLine);
-  ctx.fillStyle = 'rgba(24, 82, 96, 0.55)';
+  // The channel: sky above the crest, water below it, all of it inside a rounded frame.
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(gx, gy, gw, gh, 5);
+  ctx.clip();
+  const sky = ctx.createLinearGradient(0, gy, 0, seaY);
+  sky.addColorStop(0, 'rgba(22, 44, 64, 0.95)');
+  sky.addColorStop(1, 'rgba(62, 100, 116, 0.9)');
+  ctx.fillStyle = sky;
+  ctx.fillRect(gx, gy, gw, gh);
+  const water = ctx.createLinearGradient(0, seaY, 0, gy + gh);
+  water.addColorStop(0, 'rgba(72, 178, 180, 0.95)');
+  water.addColorStop(0.3, 'rgba(20, 92, 108, 0.96)');
+  water.addColorStop(1, 'rgba(5, 32, 46, 0.98)');
+  ctx.fillStyle = water;
   ctx.fillRect(gx, seaY, gw, gy + gh - seaY);
-  // Island column: crown to base, drawn on the gauge's left edge.
-  const crown = world.crownAt(world.width / 2);
-  ctx.fillStyle = 'rgba(150, 116, 78, 0.9)';
-  ctx.fillRect(gx, toY(crown), gw * 0.5, toY(world.height - 1) - toY(crown));
-  // Sea line marker.
-  ctx.strokeStyle = '#9ff3ee';
+  // The air the tide has not taken yet: a wash that turns ember once it is nearly gone.
+  if (crownY > seaY) {
+    ctx.fillStyle = danger ? 'rgba(255, 110, 80, 0.2)' : 'rgba(140, 230, 226, 0.09)';
+    ctx.fillRect(gx, seaY, gw, crownY - seaY);
+  }
+  // The island's own column, crown to keel, ruled one line per block so the depth is countable.
+  ctx.fillStyle = '#6b4a30';
+  ctx.fillRect(gx, surfY, gw, Math.max(2, keelY - surfY));
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+  for (let row = surface + 1; row <= keel; row += 1) ctx.fillRect(gx, toY(row), gw, 1);
+  ctx.fillStyle = '#63b183';
+  ctx.fillRect(gx, surfY, gw, 5);
+  ctx.restore();
+
+  // Frame, ember when the footing is close.
+  ctx.strokeStyle = danger ? 'rgba(255, 139, 107, 0.85)' : 'rgba(140, 230, 226, 0.45)';
+  ctx.lineWidth = danger ? 2 : 1;
+  ctx.beginPath();
+  ctx.roundRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1, 5);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  // The crest: a bright line all the way across, with its arrow on the near edge.
+  ctx.strokeStyle = '#b6fff9';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(gx - 6, seaY);
   ctx.lineTo(gx + gw + 6, seaY);
   ctx.stroke();
-  ctx.fillStyle = '#9ff3ee';
+  ctx.fillStyle = '#b6fff9';
   ctx.beginPath();
-  ctx.moveTo(gx - 6, seaY);
-  ctx.lineTo(gx - 14, seaY - 5);
-  ctx.lineTo(gx - 14, seaY + 5);
+  ctx.moveTo(gx - 4, seaY);
+  ctx.lineTo(gx - 11, seaY - 5);
+  ctx.lineTo(gx - 11, seaY + 5);
   ctx.closePath();
   ctx.fill();
+  ctx.lineWidth = 1;
 
-  label(ctx, `SEA ${world.seaLine.toFixed(1)}`, box.x + 58, Math.min(gy + gh - 4, seaY + 4), 9, '#9ff3ee');
-  label(ctx, 'CROWN', box.x + 58, toY(crown) + 4, 8.5, GOLD);
-  label(ctx, 'KEEL', box.x + 58, gy + gh, 8.5, MUTED);
+  // The footing the tide must not cross, dashed gold, and the brace that measures the gap.
+  ctx.strokeStyle = 'rgba(255, 207, 114, 0.9)';
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(gx, crownY);
+  ctx.lineTo(gx + gw, crownY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (crownY - seaY > 10) {
+    ctx.strokeStyle = danger ? 'rgba(255, 139, 107, 0.9)' : 'rgba(182, 255, 249, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(gx + gw + 3, seaY + 1);
+    ctx.lineTo(gx + gw + 3, crownY - 1);
+    ctx.stroke();
+  }
 
-  // Ledger.
-  let y = gy + gh + 34;
-  const step = 30;
+  // A crest pinned at the top of the channel (a drowned island) takes its label below the line, so
+  // the reading never rides up over the panel's own title.
+  const seaLabelY = seaY - 5 < gy + 12 ? seaY + 13 : seaY - 5;
+  label(ctx, `SEA ${world.seaLine.toFixed(1)}`, gx + gw + 8, seaLabelY, 9, '#b6fff9', 'left', 700);
+  // Two labels that can meet when the crest is at the footing: the crown one steps below it.
+  const crownLabelY = Math.abs(crownY - seaY) < 18 ? crownY + 22 : crownY + 11;
+  label(ctx, `CROWN ${crown}`, gx + gw + 8, crownLabelY, 8, GOLD);
+  label(ctx, `KEEL ${keel}`, gx + gw + 8, Math.min(gy + gh - 3, keelY - 1), 8, MUTED);
+
+  // Ledger: the same tension in numbers, tight enough that nothing has to be hunted for.
+  let y = gy + gh + 24;
+  const step = 24;
   const w = box.w - 28;
-  statLine(ctx, 'SEA LEVEL', `${world.seaLine.toFixed(1)} m`, box.x + 14, y, w);
+  statLine(ctx, 'CLEARANCE', `${clearance.toFixed(1)} blk`, box.x + 14, y, w, danger ? '#ff8b6b' : GOLD);
   y += step;
-  statLine(ctx, 'FREEBOARD', `${world.freeboard().toFixed(1)} m`, box.x + 14, y, w, GOLD);
+  statLine(ctx, 'TIDE LEVEL', `${world.sunkLevels()} rows`, box.x + 14, y, w, danger ? '#ff8b6b' : CYAN);
+  y += step;
+  statLine(ctx, 'ISLAND DEPTH', `${world.depthAt(BEACON_X)} blk`, box.x + 14, y, w, CYAN);
+  y += step;
+  statLine(ctx, 'SEA LEVEL', `${world.seaLine.toFixed(1)} m`, box.x + 14, y, w);
   y += step;
   statLine(ctx, 'BLOCKS MINED', String(world.mined), box.x + 14, y, w, '#ffb08a');
   y += step;
   statLine(ctx, 'BLOCKS PLACED', String(world.placed), box.x + 14, y, w, '#9ad7a6');
   y += step;
-  statLine(ctx, 'NET SINK', `${world.mined - world.placed} m`, box.x + 14, y, w, '#ff9a7d');
+  // Net sink in rows of tide, which is what the sea actually costs: blocks times the sink rate.
+  const net = world.mined - world.placed;
+  statLine(ctx, 'NET SINK', `${(net * SINK_PER_BLOCK).toFixed(1)} rows`, box.x + 14, y, w, '#ff9a7d');
   y += step;
   // How many sunshard cells are still in the ground: the map of what is left to dig.
   statLine(ctx, 'SEAMS BURIED', String(world.shardsBuried()), box.x + 14, y, w, GOLD);
-  y += step;
-  statLine(ctx, 'GRAVITY', 'GRIT FALLS', box.x + 14, y, w, '#c6dbdd');
   y += step;
   statLine(ctx, 'RUN TIME', clock(run.time), box.x + 14, y, w, '#c6dbdd');
 }

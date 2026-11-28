@@ -10,7 +10,7 @@ SINKSTONE is a side-view voxel sandbox on one floating island, built for make.fu
 
 - A seeded island sliced open: moss, loam, basalt, ironsand veins, buried sunshard seams, and an anchorstone keel.
 - Left click mines, right click places, keys 1–6 pick from the hotbar. Grit falls when nothing holds it up.
-- The sea climbs 0.13 m for every block the island loses (mined minus placed), and the HUD gauge tracks the freeboard against the beacon footing.
+- The sea climbs 0.2 m for every block the island loses (mined minus placed) — a whole row of tide every five blocks, which is one level of the island — and the HUD gauge tracks the freeboard against the beacon footing.
 - Build the beacon in the island's middle column, stone by stone; at full height, with all six shards carried in, it lights and the run is won.
 - If the water reaches the beacon footing, the island is lost. R restarts.
 - All art and sound are procedural: the canvas draws every block and the miner, and WebAudio synthesises the knock of a pick, the shard chime and the win fanfare. No image or audio file is loaded, and the game makes no network request.

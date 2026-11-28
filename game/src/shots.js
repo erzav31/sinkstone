@@ -120,20 +120,28 @@ function playScene(game) {
   run.slot = 2;
   run.time = 107;
 
-  // One ledger for the whole shot: 30 blocks leaving the island, 7 set back (6 beacon stones and the
-  // ledge), and the sea standing at 17.0m, just under the ledge.
-  worldSea(game, 30, 7);
-  setCargo(game, { [GRASS]: 3, [DIRT]: 7, [STONE]: 14, [SAND]: 2, [WOOD]: 1, [ORE]: 1, [SUNSHARD]: 2 });
+  // One ledger for the whole shot: 24 blocks leaving the island, 7 set back (6 beacon stones and the
+  // ledge), and the sea standing at 16.6m, two rows above the footing and just under the ledge.
+  worldSea(game, 24, 7);
+  setCargo(game, { [GRASS]: 3, [DIRT]: 6, [STONE]: 11, [SAND]: 2, [WOOD]: 1, [ORE]: 1, [SUNSHARD]: 2 });
   run.score = scoreOf(run);
 
   standOn(game, sx - 2, ledgeRow);
-  game.burst(sx, sy, BLOCKS[SUNSHARD].top, 16, 95);
-  game.burst(sx - 1, sy, BLOCKS[STONE].color, 6, 55);
+  game.burst(sx, sy, BLOCKS[SUNSHARD].top, 18, 95, { alt: BLOCKS[SUNSHARD].color, drive: true });
+  game.burst(sx - 1, sy, BLOCKS[STONE].color, 8, 55, { alt: BLOCKS[STONE].top, drive: true });
+  // The frame the shot keeps is the one just after a shard came out and a whole row of tide was paid
+  // for it: the pickup's light is still burning, the crest is throwing water, the ground is juddering.
+  const seam = cellCenter(sx, sy);
+  run.shardPulse = { x: seam.x, y: seam.y, life: 0.82 };
+  run.shake = 1;
+  run.sinkLevel = world.sunkLevels();
+  game.spawnSpray(sx);
   setMessages(game, [
-    'Mined Sunshard — the sea climbs 0.1m.',
+    `Tide level ${world.sunkLevels()} — a row of air gone above the footing.`,
     `Sunshard seam ahead — ${run.shards}/${SHARDS_NEEDED} carried, tide at ${world.seaLine.toFixed(1)}m.`,
     'Beacon stone 6/12 set — the island rises a step.',
   ]);
+  run.score = scoreOf(run);
   return { mouse: centreOf(sx, sy), t: 4.4 };
 }
 
@@ -146,8 +154,10 @@ function endScene(game) {
   run.slot = 2;
   run.time = 138;
 
-  worldSea(game, 52, BEACON_HEIGHT);
-  setCargo(game, { [GRASS]: 4, [DIRT]: 10, [STONE]: 22, [SAND]: 2, [WOOD]: 2, [ORE]: 6, [SUNSHARD]: 6 });
+  // 32 blocks out, 12 beacon stones back: the sea stands at 16.0m, three rows clear of the footing,
+  // so the win frame shows a lit tower on an island that still has sky over its crown.
+  worldSea(game, 32, BEACON_HEIGHT);
+  setCargo(game, { [GRASS]: 2, [DIRT]: 4, [STONE]: 4, [SAND]: 1, [WOOD]: 1, [ORE]: 2, [SUNSHARD]: 6 });
 
   // Stand clear of the win card (it covers the island's left half) so the miner still reads.
   standOn(game, BEACON_X + 4, world.surfaceAt(BEACON_X + 4));
@@ -173,18 +183,23 @@ function fallScene(game) {
   run.slot = 2;
   run.time = 171;
 
-  // 109 blocks gone and 6 set back puts the sea at 6.6m: over the crown, and over all five stones
-  // of the half-built tower.
-  worldSea(game, 109, 6);
+  // 64 blocks gone and 6 set back puts the sea 11.6 rows higher; the staged line is pinned to 6.6m,
+  // over the crown and over all five stones of the half-built tower.
+  worldSea(game, 64, 6);
   world.seaLine = Math.min(world.seaLine, world.crownAt(BEACON_X) - 6.4);
-  setCargo(game, { [GRASS]: 5, [DIRT]: 21, [STONE]: 62, [SAND]: 7, [WOOD]: 3, [ORE]: 9, [SUNSHARD]: 2 });
+  setCargo(game, { [GRASS]: 5, [DIRT]: 13, [STONE]: 24, [SAND]: 5, [WOOD]: 3, [ORE]: 6, [SUNSHARD]: 2 });
 
   standOn(game, 16, world.surfaceAt(16));
+  // Drowned, and still settling: water off the crest and the island's last judder,
+  // so the loss frame shows the tide taking the ground rather than only a card about it.
+  game.spawnSpray(BEACON_X - 2);
+  run.shake = 0.8;
+  run.sinkLevel = world.sunkLevels();
   run.mode = MODE_LOST;
   run.resultReason = 'The sea covered the beacon footing';
   run.score = scoreOf(run);
   setMessages(game, [
-    'Mined Ironsand — the sea climbs 0.1m.',
+    'Mined Ironsand — the sea climbs 0.2m.',
     'The beacon footing is under water.',
     'The island sank — press R to sail again.',
   ]);

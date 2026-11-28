@@ -1,7 +1,10 @@
 // The picture: dusk sky, drifting clouds, the sea, the island sliced open so its strata and seams show,
 // the beacon climbing out of the crown, the lamp-lit miner, chips of dug rock, and the hover cursor.
 // The HUD is drawn over it from hud.js. Nothing here changes the rules.
-import { AIR, BEACON_HEIGHT, BEACON_X, BLOCKS, MODE_PLAY, TILE, VIEW, WORLD, cellAt } from './config.js';
+import {
+  AIR, BEACON_HEIGHT, BEACON_X, BLOCKS, DIRT, GRASS, MODE_PLAY, SHAKE, STONE, TILE, VIEW, WORLD,
+  cellAt,
+} from './config.js';
 import { drawHud } from './hud.js';
 
 const X0 = WORLD.originX;
@@ -161,10 +164,13 @@ function drawSea(ctx, world, t, flash = 0) {
   ctx.restore();
 }
 
-function drawBlock(ctx, type, px, py, x, y, submerged) {
+function drawBlock(ctx, type, px, py, x, y, submerged, depth = 0) {
   const meta = BLOCKS[type];
   const v = hash01(x, y, 1);
-  ctx.fillStyle = shade(meta.color, (v - 0.5) * 0.16);
+  // Deeper ground is a shade cooler and darker than the crown, so the slice reads as one mass with
+  // a top and a bottom rather than a single repeated tile.
+  const band = type === GRASS ? 0 : depth > 6 ? -0.07 : depth > 3 ? -0.035 : 0.02;
+  ctx.fillStyle = shade(meta.color, (v - 0.5) * 0.16 + band);
   ctx.fillRect(px, py, TILE, TILE);
 
   if (type === 1) {
@@ -178,6 +184,10 @@ function drawBlock(ctx, type, px, py, x, y, submerged) {
     ctx.fillRect(px + 2, py + 2, TILE * 0.4, TILE * 0.22);
     ctx.fillStyle = shade(meta.color, -0.16);
     ctx.fillRect(px + TILE * 0.5, py + TILE * 0.55, TILE * 0.3, TILE * 0.26);
+    // Two flecks of grit in the basalt, placed by cell so they never crawl between frames.
+    ctx.fillStyle = shade(meta.color, -0.24);
+    ctx.fillRect(px + 3 + hash01(x, y, 41) * (TILE - 7), py + 4 + hash01(x, y, 42) * (TILE - 8), 2, 2);
+    ctx.fillRect(px + 3 + hash01(x, y, 43) * (TILE - 7), py + 4 + hash01(x, y, 44) * (TILE - 8), 2, 2);
   } else if (type === 4) {
     for (let i = 0; i < 5; i += 1) {
       ctx.fillStyle = shade(meta.top, -0.06 - hash01(x + i, y, 4) * 0.1);
@@ -224,6 +234,38 @@ function drawBlock(ctx, type, px, py, x, y, submerged) {
   }
 }
 
+/** Grass on the crown: a few blades off the top edge, bending the same way on every repaint. */
+function drawTufts(ctx, px, py, x, y) {
+  const blades = 3 + Math.round(hash01(x, y, 21) * 3);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < blades; i += 1) {
+    const height = 3 + hash01(x + i, y, 22) * 8;
+    const bx = px + 2 + ((i + 0.5) / blades) * (TILE - 4) + (hash01(x, y + i, 23) - 0.5) * 3;
+    const lean = (i % 2 === 0 ? 1 : -1) * (2 + hash01(x + i, y, 24) * 2.4);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(128, 208, 152, 0.85)' : 'rgba(86, 164, 122, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(bx, py + 1);
+    ctx.quadraticCurveTo(bx + lean * 0.6, py - height * 0.6, bx + lean, py - height);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+}
+
+/** Roots off the underside of the moss, so the crown's soil hangs together instead of floating. */
+function drawRoots(ctx, px, py, x, y) {
+  const roots = 2 + Math.round(hash01(x, y, 31) * 2);
+  ctx.strokeStyle = 'rgba(48, 29, 19, 0.72)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < roots; i += 1) {
+    const bx = px + 4 + hash01(x + i, y, 32) * (TILE - 8);
+    const len = 8 + hash01(x, y + i, 33) * 10;
+    ctx.beginPath();
+    ctx.moveTo(bx, py + 1);
+    ctx.quadraticCurveTo(bx + (hash01(x, y, 34) - 0.5) * 4, py + len * 0.6, bx + (hash01(x + i, y, 35) - 0.5) * 7, py + len);
+    ctx.stroke();
+  }
+}
+
 function drawIsland(ctx, world, t) {
   const crown = world.crownAt(WORLD.center);
   for (let y = 0; y < WORLD.height; y += 1) {
@@ -232,12 +274,32 @@ function drawIsland(ctx, world, t) {
       if (type === AIR) continue;
       const px = X0 + x * TILE;
       const py = Y0 + y * TILE;
-      drawBlock(ctx, type, px, py, x, y, y + 0.5 > world.seaLine);
-      // Deep strata sit in their own shadow.
-      if (y > crown) {
-        ctx.fillStyle = `rgba(4, 12, 18, ${Math.min(0.28, (y - crown) * 0.014)})`;
+      const depth = y - crown;
+      drawBlock(ctx, type, px, py, x, y, y + 0.5 > world.seaLine, depth);
+      // Deep strata sit in their own shadow, and the deepest rock goes cold and blue.
+      if (depth > 0) {
+        ctx.fillStyle = `rgba(4, 12, 18, ${Math.min(0.28, depth * 0.014)})`;
         ctx.fillRect(px, py, TILE, TILE);
+        if (depth > 5) {
+          ctx.fillStyle = `rgba(24, 58, 78, ${Math.min(0.16, (depth - 5) * 0.022)})`;
+          ctx.fillRect(px, py, TILE, TILE);
+        }
       }
+      // A hairline stratum every third row, continuous across the slice.
+      if (y % 3 === 0 && (type === STONE || type === DIRT)) {
+        ctx.fillStyle = 'rgba(8, 20, 28, 0.16)';
+        ctx.fillRect(px, py, TILE, 1);
+      }
+      // Rim light where a column meets open air, and a shadow on the far side of it.
+      if (world.get(x - 1, y) === AIR) {
+        ctx.fillStyle = 'rgba(255, 236, 200, 0.13)';
+        ctx.fillRect(px, py, 1.5, TILE);
+      } else if (world.get(x + 1, y) === AIR) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+        ctx.fillRect(px + TILE - 1.5, py, 1.5, TILE);
+      }
+      if (type === GRASS && world.get(x, y - 1) === AIR) drawTufts(ctx, px, py, x, y);
+      if (type === DIRT && world.get(x, y - 1) === GRASS) drawRoots(ctx, px, py, x, y);
     }
   }
 
@@ -324,24 +386,174 @@ function drawBeacon(ctx, game, t) {
   ctx.lineWidth = 1;
 
   if (built >= BEACON_HEIGHT) {
-    // Lit: a tall gold beam with a breathing halo over the crown.
-    const topY = Y0 + (base - BEACON_HEIGHT) * TILE;
-    const pulse = 0.6 + 0.4 * Math.sin(t * 3.2);
-    const beam = ctx.createLinearGradient(0, topY, 0, topY - 320);
-    beam.addColorStop(0, `rgba(255, 226, 150, ${0.6 * pulse})`);
-    beam.addColorStop(0.5, `rgba(255, 200, 110, ${0.18 * pulse})`);
-    beam.addColorStop(1, 'rgba(255, 200, 110, 0)');
-    ctx.fillStyle = beam;
-    ctx.fillRect(bx + 2, topY - 320, TILE - 4, 320);
-    const halo = ctx.createRadialGradient(bx + TILE / 2, topY, 4, bx + TILE / 2, topY, 90);
-    halo.addColorStop(0, `rgba(255, 240, 190, ${0.5 * pulse})`);
-    halo.addColorStop(1, 'rgba(255, 240, 190, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(bx + TILE / 2, topY, 90, 0, Math.PI * 2);
-    ctx.fill();
+    // The whole tower is hot, not only its head: a warm wash down the courses so a lit beacon reads
+    // even where the head sits under the top panel.
+    const top = Y0 + (base - BEACON_HEIGHT) * TILE;
+    const wash = ctx.createLinearGradient(0, top, 0, Y0 + base * TILE);
+    const heat = 0.7 + 0.3 * Math.sin(t * 3.2);
+    wash.addColorStop(0, `rgba(255, 236, 170, ${0.4 * heat})`);
+    wash.addColorStop(0.35, `rgba(255, 214, 130, ${0.17 * heat})`);
+    wash.addColorStop(1, 'rgba(255, 200, 110, 0.05)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(bx + 1, top, TILE - 2, BEACON_HEIGHT * TILE - 2);
+    drawBeaconBeam(ctx, bx, top, t);
   } else if (run.mode === MODE_PLAY) {
     label(ctx, 'BEACON', bx + TILE / 2, Y0 + (base - BEACON_HEIGHT) * TILE - 8, 8, 'rgba(255, 207, 114, 0.7)');
+  }
+}
+
+/**
+ * The lit beacon: a wide soft shaft, a bright core that runs off the top of the sky, a crown flame at
+ * the tower's head, slow turning rays and a ladder of sparks climbing the beam.
+ */
+function drawBeaconBeam(ctx, bx, topY, t) {
+  const cx = bx + TILE / 2;
+  const skyTop = Y0 - 220;
+  const tall = Math.max(40, topY - skyTop);
+  const pulse = 0.66 + 0.34 * Math.sin(t * 3.2);
+
+  // Wide, soft shaft: the beam seen through the haze.
+  const wide = ctx.createLinearGradient(0, topY, 0, skyTop);
+  wide.addColorStop(0, `rgba(255, 224, 150, ${0.34 * pulse})`);
+  wide.addColorStop(0.5, `rgba(255, 198, 106, ${0.13 * pulse})`);
+  wide.addColorStop(1, 'rgba(255, 198, 106, 0)');
+  ctx.fillStyle = wide;
+  ctx.beginPath();
+  ctx.moveTo(cx - TILE * 0.8, topY);
+  ctx.lineTo(cx - TILE * 2.4, skyTop);
+  ctx.lineTo(cx + TILE * 2.4, skyTop);
+  ctx.lineTo(cx + TILE * 0.8, topY);
+  ctx.closePath();
+  ctx.fill();
+
+  // The bright core, narrow enough to still read as a beam when the shot is shrunk.
+  const core = ctx.createLinearGradient(0, topY, 0, skyTop);
+  core.addColorStop(0, `rgba(255, 251, 228, ${0.92 * pulse})`);
+  core.addColorStop(0.55, `rgba(255, 232, 168, ${0.4 * pulse})`);
+  core.addColorStop(1, 'rgba(255, 232, 168, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(cx - 4, skyTop, 8, tall);
+
+  // Rays over the crown, turning slowly.
+  ctx.save();
+  ctx.translate(cx, topY);
+  ctx.rotate(t * 0.45);
+  ctx.fillStyle = `rgba(255, 240, 190, ${0.13 * pulse})`;
+  for (let i = 0; i < 6; i += 1) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(104, -8);
+    ctx.lineTo(104, 8);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Halo, then the flame itself.
+  const halo = ctx.createRadialGradient(cx, topY, 3, cx, topY, 88);
+  halo.addColorStop(0, `rgba(255, 250, 222, ${0.72 * pulse})`);
+  halo.addColorStop(0.36, `rgba(255, 226, 150, ${0.33 * pulse})`);
+  halo.addColorStop(1, 'rgba(255, 210, 120, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, topY, 88, 0, Math.PI * 2);
+  ctx.fill();
+  const flame = ctx.createRadialGradient(cx, topY - 3, 1, cx, topY - 3, 17);
+  flame.addColorStop(0, '#fffdf0');
+  flame.addColorStop(0.5, '#ffe9a8');
+  flame.addColorStop(1, 'rgba(255, 190, 90, 0)');
+  ctx.fillStyle = flame;
+  ctx.beginPath();
+  ctx.arc(cx, topY - 3, 17, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Light spilling down off the head over the tower and the crown it stands on.
+  const spill = ctx.createLinearGradient(0, topY, 0, topY + 158);
+  spill.addColorStop(0, `rgba(255, 238, 176, ${0.2 * pulse})`);
+  spill.addColorStop(1, 'rgba(255, 220, 150, 0)');
+  ctx.fillStyle = spill;
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, topY);
+  ctx.lineTo(cx + 11, topY);
+  ctx.lineTo(cx + 78, topY + 158);
+  ctx.lineTo(cx - 78, topY + 158);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sparks riding the beam upward, each at its own height in the climb.
+  for (let i = 0; i < 9; i += 1) {
+    const phase = (t * 0.22 + i / 9) % 1;
+    const y = topY - 6 - phase * tall * 0.92;
+    const x = cx + Math.sin(i * 2.4 + t * 1.4) * (5 + (i % 3) * 3);
+    ctx.fillStyle = `rgba(255, 246, 205, ${(1 - phase) * 0.85})`;
+    ctx.fillRect(x - 1.5, y - 4, 3, 5);
+  }
+}
+
+/**
+ * A lit beacon pours light onto its own water: a warm column through the sea under the tower and a
+ * few drifting glints on it. Drawn after the veil, so the win frame's beam is not drowned by tint.
+ */
+function drawBeaconReflection(ctx, game, t) {
+  const world = game.world;
+  if (world.beaconHeight() < BEACON_HEIGHT) return;
+  const cx = X0 + BEACON_X * TILE + TILE / 2;
+  const line = seaY(world);
+  const floor = Math.min(Y0 + H, line + 232);
+  if (line >= floor - 6) return;
+  const pulse = 0.7 + 0.3 * Math.sin(t * 3.2);
+
+  const grad = ctx.createLinearGradient(0, line, 0, floor);
+  grad.addColorStop(0, `rgba(255, 226, 158, ${0.34 * pulse})`);
+  grad.addColorStop(0.45, `rgba(255, 200, 110, ${0.14 * pulse})`);
+  grad.addColorStop(1, 'rgba(255, 190, 90, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(cx - TILE * 1.05, line);
+  ctx.lineTo(cx + TILE * 1.05, line);
+  ctx.lineTo(cx + TILE * 1.7, floor);
+  ctx.lineTo(cx - TILE * 1.7, floor);
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 0; i < 4; i += 1) {
+    const y = line + 16 + i * 27 + Math.sin(t * 1.6 + i) * 3;
+    if (y > floor - 4) break;
+    const w = 28 + i * 11 + Math.sin(t * 1.1 + i * 2) * 6;
+    ctx.fillStyle = `rgba(255, 238, 190, ${(0.3 - i * 0.055) * pulse})`;
+    ctx.fillRect(cx - w / 2, y, w, 2);
+  }
+}
+
+/** The light a lifted sunshard leaves behind: a gold halo, a ring opening outward, four rising sparks. */
+function drawShardPulse(ctx, run, t) {
+  const pulse = run.shardPulse;
+  if (!pulse || pulse.life <= 0) return;
+  const k = Math.max(0, Math.min(1, pulse.life));
+  const grow = (1 - k) * 44;
+
+  const glow = ctx.createRadialGradient(pulse.x, pulse.y, 2, pulse.x, pulse.y, 34 + grow);
+  glow.addColorStop(0, `rgba(255, 242, 186, ${0.55 * k})`);
+  glow.addColorStop(0.45, `rgba(255, 200, 96, ${0.24 * k})`);
+  glow.addColorStop(1, 'rgba(255, 190, 80, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(pulse.x, pulse.y, 34 + grow, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(255, 228, 154, ${0.85 * k})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(pulse.x, pulse.y, 8 + grow, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i < 4; i += 1) {
+    const rise = (1 - k) * (24 + i * 10);
+    const x = pulse.x + Math.sin((i + 1) * 1.7 + t) * (6 + i * 2);
+    ctx.fillStyle = `rgba(255, 244, 200, ${0.85 * k})`;
+    ctx.fillRect(x - 1.5, pulse.y - 6 - rise, 3, 3);
   }
 }
 
@@ -528,8 +740,15 @@ function drawParticles(ctx, run) {
   for (const p of run.particles) {
     const a = Math.max(0, Math.min(1, p.life / p.max));
     ctx.globalAlpha = a;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (p.angle) ctx.rotate(p.angle);
     ctx.fillStyle = p.color;
-    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+    // A lit top edge, so a chip reads as a shard of block and not as a dot.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, 1);
+    ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
@@ -601,13 +820,25 @@ export function createRenderer(canvas) {
       drawSky(ctx, world, t);
       drawClouds(ctx, t);
       drawSea(ctx, world, t, game.run.seaFlash);
+
+      // The sea and the sky hold still; the ground judders. A whole row of tide taken is the island
+      // dropping a step, so the shake belongs to the island, the tower and the miner on it.
+      const shake = game.run.shake ?? 0;
+      const shx = shake > 0 ? Math.sin(t * 63) * SHAKE.amp * shake : 0;
+      const shy = shake > 0 ? Math.cos(t * 51) * SHAKE.amp * shake * 0.8 : 0;
+      ctx.save();
+      ctx.translate(shx, shy);
       drawIsland(ctx, world, t);
       drawBeacon(ctx, game, t);
-      // The veil goes over the ground and the tower, but the miner and its chips stay readable on top
-      // of it: a drowned run still needs a person to watch.
-      drawWaterVeil(ctx, world, t, game.run.seaFlash);
-      drawParticles(ctx, game.run);
       drawMiner(ctx, game, t);
+      ctx.restore();
+
+      // The veil goes over the ground and the tower, but the miner and its chips stay readable on top
+      // of it: a drowned run still needs a person to watch. A fresh shard's light glows through it.
+      drawWaterVeil(ctx, world, t, game.run.seaFlash);
+      drawBeaconReflection(ctx, game, t);
+      drawShardPulse(ctx, game.run, t);
+      drawParticles(ctx, game.run);
       drawHover(ctx, game, mouse);
       ctx.restore();
       drawVignette(ctx);

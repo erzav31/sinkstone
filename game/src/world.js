@@ -148,6 +148,34 @@ export function createWorld(rng) {
       return topRow[tx] < 0 ? height - 4 : topRow[tx];
     },
 
+    /** The deepest row that still holds ground in a column: the keel the shaft hangs from. */
+    keelAt(x) {
+      const tx = Math.max(0, Math.min(width - 1, Math.floor(x)));
+      for (let y = height - 1; y >= 0; y -= 1) if (grid[y * width + tx] !== AIR) return y;
+      return height - 1;
+    },
+
+    /**
+     * The first ground row under the crown. Beacon stones are stacked above the footing, so the
+     * surface a shaft is dug from is not the top of whatever tower stands there.
+     */
+    groundAt(x) {
+      const tx = Math.max(0, Math.min(width - 1, Math.floor(x)));
+      const start = Math.max(0, Math.min(height - 1, world.crownAt(tx)));
+      for (let y = start; y < height; y += 1) if (grid[y * width + tx] !== AIR) return y;
+      return world.keelAt(tx);
+    },
+
+    /** How many blocks of ground stand in a column right now, crown-side surface to keel. */
+    depthAt(x) {
+      return Math.max(0, world.keelAt(x) - world.groundAt(x) + 1);
+    },
+
+    /** Whole rows the sea has climbed since the start: the island's level count. */
+    sunkLevels() {
+      return Math.max(0, Math.floor(SEA_START - world.seaLine + 1e-6));
+    },
+
     beaconBase() {
       return world.crownAt(BEACON_X);
     },

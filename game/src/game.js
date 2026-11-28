@@ -3,7 +3,7 @@
 // in their own modules; this one owns the numbers.
 import {
   AIR, BEACON_HEIGHT, BEACON_REACH, BEDROCK, BLOCKS, HOTBAR, MODE_LOST, MODE_PLAY, MODE_TITLE,
-  MODE_WON, REACH, SHARDS_NEEDED, SUNSHARD, TILE, WORLD,
+  MODE_WON, REACH, SHAKE, SHARDS_NEEDED, SUNSHARD, TILE, WORLD,
 } from './config.js';
 import { createRandom } from './random.js';
 import { createPlayer, dropOntoSurface, updatePlayer } from './player.js';
@@ -31,6 +31,7 @@ export function createGame(seed) {
     message,
     burst,
     drainsSea,
+    spawnSpray,
   };
 
   function reset() {
@@ -55,6 +56,11 @@ export function createGame(seed) {
       hover: null,
       seaFlash: 0,
       beamGlow: 0,
+      // Camera throw, in seconds of decay, every time the tide takes another full row from the island.
+      shake: 0,
+      sinkLevel: 0,
+      // The last shard lifted out of the ground: a bright pulse drawn where it was, for about a second.
+      shardPulse: null,
       resultReason: '',
     };
     game.message('SINKSTONE — every block you take sinks the island.');
@@ -71,21 +77,55 @@ export function createGame(seed) {
     game.run.sounds.push(kind);
   }
 
-  /** A handful of square chips thrown from a cell, in screen pixels. */
-  function burst(tx, ty, color, count = 9, power = 70) {
+  /**
+   * A handful of square chips thrown from a cell, in screen pixels. `alt` lights the odd chip in the
+   * block's lit colour, and `drive` throws a few of them down harder, so mined grit visibly falls.
+   */
+  function burst(tx, ty, color, count = 9, power = 70, opts = {}) {
     const ox = WORLD.originX + (tx + 0.5) * TILE;
     const oy = WORLD.originY + (ty + 0.5) * TILE;
+    const alt = opts.alt ?? color;
     for (let i = 0; i < count; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const speed = power * (0.35 + Math.random() * 0.9);
+      const drive = opts.drive && i % 3 === 0 ? 0.45 : 1;
       game.run.particles.push({
         x: ox, y: oy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 30,
-        life: 0.35 + Math.random() * 0.5,
-        max: 0.85,
-        size: 2 + Math.random() * 3,
-        color,
+        vx: Math.cos(angle) * speed * (opts.drive ? 0.55 : 1),
+        vy: (Math.sin(angle) * speed - 26) * drive,
+        life: 0.42 + Math.random() * 0.62,
+        max: 1.05,
+        size: 2.2 + Math.random() * 3.2,
+        spin: (Math.random() - 0.5) * 9,
+        angle: Math.random() * Math.PI,
+        g: 1,
+        color: i % 3 === 1 ? alt : color,
+      });
+    }
+  }
+
+  /** Water thrown off the crest when the island drops another level, at the shoreline near the dig. */
+  function spawnSpray(tx) {
+    const run = game.run;
+    const line = WORLD.originY + game.world.seaLine * TILE;
+    const right = WORLD.originX + WORLD.width * TILE - 4;
+    for (let i = 0; i < 26; i += 1) {
+      const x = WORLD.originX + (tx + 0.5) * TILE + (i - 12.5) * 19 + (Math.random() - 0.5) * 20;
+      // Every fifth drop is a big one: a crest that only throws dust does not read as a whole row of
+      // sea arriving, and the stills have to say it in one frame.
+      const big = i % 5 === 0;
+      run.particles.push({
+        x: Math.max(WORLD.originX + 4, Math.min(right, x)),
+        y: line + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.5) * 56,
+        vy: -70 - Math.random() * (big ? 190 : 120),
+        life: 0.55 + Math.random() * 0.6,
+        max: 1.15,
+        size: (big ? 4.6 : 2.6) + Math.random() * 2.6,
+        spin: 0,
+        angle: 0,
+        g: 1.9,
+        color: i % 4 === 0 ? '#e8a48c' : big ? '#ffffff' : i % 3 === 0 ? '#f2fffb' : '#8fe6e0',
       });
     }
   }
@@ -129,6 +169,7 @@ export function createGame(seed) {
       return false;
     }
     const seaBefore = game.world.seaLine;
+    const levelBefore = game.world.sunkLevels();
     const type = game.world.dig(tx, ty);
     if (type === AIR) {
       if (game.world.get(tx, ty) === BEDROCK) game.message('Anchorstone holds the island together.');
@@ -143,15 +184,31 @@ export function createGame(seed) {
       if (before >= SHARDS_NEEDED) game.message('A spare sunshard — the beacon already has all six.');
       else game.message(`Sunshard recovered ${run.shards}/${SHARDS_NEEDED} — the sea takes ${drainedBy(run.mined - run.placed)} back.`);
       sound('shard');
-      burst(tx, ty, '#ffe08a', 18, 110);
+      burst(tx, ty, '#ffe08a', 20, 115, { alt: meta.top, drive: true });
+      // The shard's own light stays where it was lifted, so a pickup reads even in a single frame.
+      run.shardPulse = {
+        x: WORLD.originX + (tx + 0.5) * TILE,
+        y: WORLD.originY + (ty + 0.5) * TILE,
+        life: 1,
+      };
     } else {
       game.message(`Mined ${meta.name} — the sea climbs.`);
       sound('mine');
-      burst(tx, ty, meta.color, 8, 70);
+      burst(tx, ty, meta.color, 11, 72, { alt: meta.top, drive: true });
     }
     run.seaFlash = 1;
-    // A low swell every half row of rise, so the island's cost is heard and not only read.
-    if (Math.floor(seaBefore * 2) !== Math.floor(game.world.seaLine * 2)) sound('sea');
+    // A whole row of rise is a level: the island drops a step, the camera feels it, and the crest
+    // throws water at the shoreline the miner just dug.
+    if (game.world.sunkLevels() > levelBefore) {
+      run.sinkLevel = game.world.sunkLevels();
+      run.shake = 1;
+      spawnSpray(tx);
+      game.message(`Tide level ${run.sinkLevel} — a row of air gone above the footing.`);
+      sound('sea');
+    } else if (Math.floor(seaBefore * 2) !== Math.floor(game.world.seaLine * 2)) {
+      // A low swell every half row of rise, so the island's cost is heard and not only read.
+      sound('sea');
+    }
     run.beacon = game.world.beaconHeight();
     run.score = scoreOf(run);
     checkEnd();
@@ -187,12 +244,19 @@ export function createGame(seed) {
       game.message(`No ${BLOCKS[type].name} to place — mine some first.`);
       return false;
     }
+    const levelBefore = game.world.sunkLevels();
     if (!game.world.place(tx, ty, type)) return false;
     give(type, -1);
     run.placed += 1;
     run.beacon = game.world.beaconHeight();
-    burst(tx, ty, BLOCKS[type].top, 5, 40);
+    burst(tx, ty, BLOCKS[type].top, 6, 42, { alt: BLOCKS[type].color });
     sound('place');
+    // Backfilling can hand the island a whole row back; the tide line drops and the run gets a breath.
+    if (game.world.sunkLevels() < levelBefore) {
+      run.sinkLevel = game.world.sunkLevels();
+      run.seaFlash = 1;
+      game.message(`Tide level ${run.sinkLevel} — the island floats a row higher.`);
+    }
     if (onBeacon) {
       game.message(`Beacon stone ${run.beacon}/${BEACON_HEIGHT} set — the island rises a step.`);
       if (run.beacon === BEACON_HEIGHT) game.message('The beacon is complete — light it with the shards.');
@@ -215,7 +279,9 @@ export function createGame(seed) {
       game.message('The beacon burns — the island is charted at last.');
       return;
     }
-    if (world.seaLine <= world.beaconBase() + 0.4) {
+    // The run ends when the crest itself reaches the footing row, not while there is still air under
+    // it: the loss card says the water is over the stone, so the water line has to be over it.
+    if (world.seaLine <= world.beaconBase()) {
       run.mode = MODE_LOST;
       run.resultReason = 'The sea covered the beacon footing';
       game.message('The sea is over the beacon footing — the island is lost.');
@@ -246,10 +312,16 @@ export function createGame(seed) {
         run.particles.splice(i, 1);
         continue;
       }
-      p.vy += 220 * dt;
+      p.vy += 220 * dt * (p.g ?? 1);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vx *= 0.985;
+      p.angle = (p.angle ?? 0) + (p.spin ?? 0) * dt;
+    }
+    if (run.shake > 0) run.shake = Math.max(0, run.shake - dt / SHAKE.time);
+    if (run.shardPulse) {
+      run.shardPulse.life -= dt * 1.15;
+      if (run.shardPulse.life <= 0) run.shardPulse = null;
     }
     if (run.mode !== MODE_PLAY) return;
     run.time += dt;
