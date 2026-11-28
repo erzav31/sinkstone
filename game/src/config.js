@@ -38,8 +38,12 @@ export const SHARDS_NEEDED = 6;
 export const BEACON_HEIGHT = 12;
 /** The beacon's column, always the island's middle. */
 export const BEACON_X = WORLD.center;
-/** The camera shake after the sea takes another whole row (one level): seconds of decay, and pixels. */
-export const SHAKE = { time: 0.4, amp: 3.6 };
+/**
+ * The camera shake after the sea takes another whole row (one level): seconds of decay, and pixels.
+ * A lost level is the loudest thing the island does, so the throw lasts a little longer and hits
+ * harder than a single dig's churn.
+ */
+export const SHAKE = { time: 0.45, amp: 4.2 };
 /** Freeboard, in rows, under which the gauge and its numbers turn to the danger colour. */
 export const DANGER_ROWS = 3;
 /** Loose blocks with air under them step down once every this many seconds. */

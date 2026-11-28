@@ -830,12 +830,16 @@ export function createRenderer(canvas) {
       ctx.translate(shx, shy);
       drawIsland(ctx, world, t);
       drawBeacon(ctx, game, t);
-      drawMiner(ctx, game, t);
       ctx.restore();
 
-      // The veil goes over the ground and the tower, but the miner and its chips stay readable on top
-      // of it: a drowned run still needs a person to watch. A fresh shard's light glows through it.
+      // The veil goes over the ground and the tower. The miner is drawn after it, still juddering with
+      // the island, so its suit and lamp stay legible in a drowned run instead of sinking into the
+      // blue wash; a fresh shard's light glows through the veil as well.
       drawWaterVeil(ctx, world, t, game.run.seaFlash);
+      ctx.save();
+      ctx.translate(shx, shy);
+      drawMiner(ctx, game, t);
+      ctx.restore();
       drawBeaconReflection(ctx, game, t);
       drawShardPulse(ctx, game.run, t);
       drawParticles(ctx, game.run);

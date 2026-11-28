@@ -119,13 +119,15 @@ function drawTop(ctx, game) {
   const world = game.world;
   const freeboard = world.freeboard();
   const danger = freeboard < DANGER_ROWS;
-  const tideX = box.x + 748;
-  const depthX = box.x + 876;
+  const tideX = box.x + 760;
+  const depthX = box.x + 880;
   label(ctx, 'CLEARANCE', tideX, box.y + 22, 9, MUTED);
-  label(ctx, `${freeboard.toFixed(1)} blk`, tideX + 110, box.y + 22, 12, danger ? '#ff8b6b' : GOLD, 'right', 700);
+  label(ctx, `${freeboard.toFixed(1)} blk`, tideX + 100, box.y + 22, 12, danger ? '#ff8b6b' : GOLD, 'right', 700);
   label(ctx, 'WATER TO THE FOOTING', tideX, box.y + 56, 7.5, danger ? '#ff8b6b' : MUTED);
-  label(ctx, 'ISLAND DEPTH', depthX, box.y + 22, 9, MUTED);
-  label(ctx, `${world.depthAt(BEACON_X)} blk`, depthX + 104, box.y + 22, 12, CYAN, 'right', 700);
+  // The depth label is short on purpose: "ISLAND DEPTH" ran into its own right-aligned value, so the
+  // reading and its name now have a column of clear air between them.
+  label(ctx, 'DEPTH', depthX, box.y + 22, 9, MUTED);
+  label(ctx, `${world.depthAt(BEACON_X)} blk`, depthX + 112, box.y + 22, 12, CYAN, 'right', 700);
   label(ctx, `SUNK ${world.sunkLevels()} ROWS`, depthX, box.y + 56, 7.5, MUTED);
 
   // Score and clock.
