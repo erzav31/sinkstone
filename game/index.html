@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SINKSTONE: a floating voxel island where every block you mine raises the sea. Dig out six sunshards and raise a beacon before the tide takes the footing.">
+<meta name="color-scheme" content="dark">
+<title>SINKSTONE — mine to build, but every block sinks the island</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070d14; }
+  body { user-select: none; -webkit-user-select: none; }
+  #stage {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 35%, #0e1d2a 0%, #050a10 70%);
+  }
+  #game {
+    width: min(100vw, 160vh); height: auto; max-height: 100vh;
+    display: block; touch-action: none; border-radius: 6px;
+    box-shadow: 0 0 0 1px #14222e, 0 24px 80px #000a;
+    cursor: crosshair;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="1280" height="800"
+    aria-label="SINKSTONE: a floating voxel island. Mine blocks to gather sunshards and build a beacon, but every block you take raises the sea."></canvas>
+  <noscript>
+    <p style="color:#eaf7f7;font:16px system-ui;text-align:center;padding:24px;max-width:40rem">
+      SINKSTONE is drawn by JavaScript. Turn JavaScript on to play.
+    </p>
+  </noscript>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
